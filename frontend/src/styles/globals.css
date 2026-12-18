@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-wedwise-beige;
+  }
+  
+  body {
+    @apply bg-wedwise-ivory text-wedwise-charcoal antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-white bg-wedwise-burgundy rounded-lg hover:bg-wedwise-burgundy-light focus:outline-none focus:ring-2 focus:ring-wedwise-burgundy focus:ring-offset-2 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  
+  .btn-secondary {
+    @apply inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-wedwise-burgundy bg-wedwise-gold/10 border border-wedwise-gold/30 rounded-lg hover:bg-wedwise-gold/20 focus:outline-none focus:ring-2 focus:ring-wedwise-gold focus:ring-offset-2 transition-colors duration-200;
+  }
+  
+  .btn-ghost {
+    @apply inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-wedwise-charcoal/70 rounded-lg hover:bg-wedwise-beige focus:outline-none focus:ring-2 focus:ring-wedwise-burgundy focus:ring-offset-2 transition-colors duration-200;
+  }
+  
+  .card {
+    @apply bg-white rounded-xl border border-wedwise-beige shadow-soft overflow-hidden transition-shadow duration-200 hover:shadow-elegant;
+  }
+  
+  .input-field {
+    @apply w-full px-4 py-2.5 text-sm text-wedwise-charcoal bg-white border border-wedwise-beige/50 rounded-lg placeholder:text-wedwise-charcoal/40 focus:outline-none focus:ring-2 focus:ring-wedwise-burgundy focus:border-transparent transition-all duration-200;
+  }
+  
+  .label {
+    @apply block text-sm font-medium text-wedwise-charcoal/80 mb-1.5;
+  }
+  
+  .page-title {
+    @apply text-2xl font-display font-semibold text-wedwise-burgundy;
+  }
+  
+  .page-subtitle {
+    @apply text-wedwise-charcoal/60 mt-1;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  
+  .animate-fade-in {
+    animation: fadeIn 0.3s ease-out;
+  }
+  
+  .animate-slide-up {
+    animation: slideUp 0.4s ease-out;
+  }
+  
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  
+  @keyframes slideUp {
+    from { 
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to { 
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

@@ -1,0 +1,149 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Wedding {
+  id             String        @id @default(cuid())
+  name           String
+  eventDate      DateTime
+  venueName      String?
+  venueLocation  String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  guests         Guest[]
+  tables         Table[]
+  venueLayout    VenueLayout?
+}
+
+model Guest {
+  id                       String   @id @default(cuid())
+  weddingId                String
+  fullName                 String
+  email                    String?
+  phone                    String?
+  groupName                String?
+  rsvpStatus               String   @default("PENDING")
+  requiresWheelchairAccess Boolean  @default(false)
+  requiresAccessibleRoute  Boolean  @default(false)
+  prefersWarmZone          Boolean  @default(false)
+  notes                    String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  wedding      Wedding            @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  assignment   SeatingAssignment?
+
+  @@index([weddingId])
+  @@index([weddingId, rsvpStatus])
+}
+
+model Table {
+  id                String   @id @default(cuid())
+  weddingId         String
+  name              String
+  capacity          Int      @default(10)
+  zone              String?
+  positionX         Float?
+  positionY         Float?
+  rotation          Float    @default(0)
+  shape             String   @default("round")
+  footprintWidth    Float?
+  footprintHeight   Float?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  wedding           Wedding            @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  assignments       SeatingAssignment[]
+
+  @@index([weddingId])
+  @@unique([weddingId, name])
+}
+
+model SeatingAssignment {
+  id        String   @id @default(cuid())
+  guestId   String   @unique
+  tableId   String
+  createdAt DateTime @default(now())
+
+  guest     Guest    @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  table     Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId])
+}
+
+model VenueLayout {
+  id        String   @id @default(cuid())
+  weddingId String   @unique
+  name      String
+  width     Float
+  height    Float
+  unit      String
+  gridSize  Float    @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  zones     SeatingZone[]
+  objects   VenueObject[]
+  routes    AccessibleRoute[]
+}
+
+model SeatingZone {
+  id        String   @id @default(cuid())
+  layoutId  String
+  name      String
+  type      String
+  x         Float
+  y         Float
+  width     Float
+  height    Float
+  color     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  layout    VenueLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+
+  @@unique([layoutId, name])
+  @@index([layoutId])
+}
+
+model VenueObject {
+  id            String   @id @default(cuid())
+  layoutId      String
+  type          String
+  label         String
+  x             Float
+  y             Float
+  width         Float
+  height        Float
+  rotation      Float    @default(0)
+  shape         String   @default("rectangle")
+  blocksSeating Boolean  @default(false)
+  blocksRoute   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  layout        VenueLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+
+  @@index([layoutId])
+}
+
+model AccessibleRoute {
+  id        String   @id @default(cuid())
+  layoutId  String
+  name      String
+  pointsJson String
+  width     Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  layout    VenueLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+
+  @@index([layoutId])
+}
