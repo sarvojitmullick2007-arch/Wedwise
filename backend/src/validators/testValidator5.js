@@ -45,7 +45,7 @@ export const tablePlacementSchema = z.object({
       return false;
     }
     return true;
-  }, { message: 'Footprint dimensions are required when positioning a table' });
+  }, { message: 'Footprint dimensions are required when positioning a table' })
 });
 
 export const seatingZoneSchema = z.object({

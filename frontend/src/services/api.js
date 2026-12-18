@@ -126,8 +126,8 @@ export const venueLayoutApi = {
     delete: (weddingId, routeId) => api.delete(`/v1/weddings/${weddingId}/venue-layout/accessible-routes/${routeId}`),
   },
   table: {
-    place: (weddingId, tableId, data) => api.patch(`/v1/weddings/${weddingId}/tables/${tableId}/layout`, data),
-    remove: (weddingId, tableId) => api.delete(`/v1/weddings/${weddingId}/tables/${tableId}/layout`),
+    place: (weddingId, tableId, data) => api.patch(`/v1/weddings/${weddingId}/venue-layout/tables/${tableId}/layout`, data),
+    remove: (weddingId, tableId) => api.delete(`/v1/weddings/${weddingId}/venue-layout/tables/${tableId}/layout`),
   },
   validation: {
     get: (weddingId) => api.get(`/v1/weddings/${weddingId}/venue-layout/validation`),

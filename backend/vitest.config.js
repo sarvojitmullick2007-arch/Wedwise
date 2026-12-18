@@ -6,11 +6,20 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     globals: true,
     setupFiles: [],
+    pool: 'forks',
+    poolOptions: {
+      forks: {
+        singleFork: true,
+      },
+    },
     transformMode: {
-      web: ['src/validators/**'],
+      web: [],
+    },
+    server: {
+      deps: {
+        inline: [],
+      },
     },
   },
-  ssr: {
-    external: ['@prisma/client', 'zod'],
-  },
+  ssr: false,
 });

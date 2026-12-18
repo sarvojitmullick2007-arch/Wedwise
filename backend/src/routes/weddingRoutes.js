@@ -31,7 +31,7 @@ router.delete('/:weddingId', validate(weddingIdParamSchema), deleteWedding);
 
 router.use('/:weddingId/guests', guestRoutes);
 router.use('/:weddingId/tables', tableRoutes);
-router.use('/:weddingId', dashboardRoutes);
 router.use('/:weddingId/venue-layout', venueLayoutRoutes);
+router.use('/:weddingId', dashboardRoutes);
 
 export default router;
