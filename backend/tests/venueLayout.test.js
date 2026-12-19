@@ -613,7 +613,7 @@ describe('Venue Layout API', () => {
       expect(res.body.data.positionY).toBeNull();
     });
 
-    it('should return 400 when table placement is out of bounds', async () => {
+    it('should allow a round table touching venue boundaries (centre-based)', async () => {
       const wedding = await createWedding();
       await request(app)
         .put(`${BASE}/${wedding.id}/venue-layout`)
@@ -621,7 +621,7 @@ describe('Venue Layout API', () => {
 
       const table = await createTable(wedding.id, { name: 'Round Table' });
 
-      await request(app)
+      const res = await request(app)
         .patch(`${BASE}/${wedding.id}/venue-layout/tables/${table.id}/layout`)
         .send({
           positionX: 35,
@@ -631,6 +631,55 @@ describe('Venue Layout API', () => {
           footprintWidth: 10,
           footprintHeight: 10,
         })
+        .expect(200);
+
+      expect(res.body.data.positionX).toBe(35);
+      expect(res.body.data.positionY).toBe(25);
+    });
+
+    it('should validate round, rectangular, and rotated rectangular table boundaries consistently', async () => {
+      const wedding = await createWedding();
+      await request(app)
+        .put(`${BASE}/${wedding.id}/venue-layout`)
+        .send({ name: 'Main Floor', width: 40, height: 30, unit: 'ft' });
+
+      const roundTable = await createTable(wedding.id, { name: 'Round 1' });
+      const rectTable = await createTable(wedding.id, { name: 'Rect 1' });
+
+      // Round table fully inside
+      await request(app)
+        .patch(`${BASE}/${wedding.id}/venue-layout/tables/${roundTable.id}/layout`)
+        .send({ positionX: 20, positionY: 15, rotation: 0, shape: 'round', footprintWidth: 10, footprintHeight: 10 })
+        .expect(200);
+
+      // Round table outside venue (center 36 + radius 5 = 41 > 40)
+      await request(app)
+        .patch(`${BASE}/${wedding.id}/venue-layout/tables/${roundTable.id}/layout`)
+        .send({ positionX: 36, positionY: 15, rotation: 0, shape: 'round', footprintWidth: 10, footprintHeight: 10 })
+        .expect(400);
+
+      // Rectangular table inside venue (center 20,15 with 10x4 -> [15..25, 13..17])
+      await request(app)
+        .patch(`${BASE}/${wedding.id}/venue-layout/tables/${rectTable.id}/layout`)
+        .send({ positionX: 20, positionY: 15, rotation: 0, shape: 'rectangle', footprintWidth: 10, footprintHeight: 4 })
+        .expect(200);
+
+      // Rectangular table outside venue (center 36 + halfWidth 5 = 41 > 40)
+      await request(app)
+        .patch(`${BASE}/${wedding.id}/venue-layout/tables/${rectTable.id}/layout`)
+        .send({ positionX: 36, positionY: 15, rotation: 0, shape: 'rectangle', footprintWidth: 10, footprintHeight: 4 })
+        .expect(400);
+
+      // Rotated rectangular table: 10x4 at (38, 15) rotated 90deg has halfWidth=2 (36..40 <= 40), fits!
+      await request(app)
+        .patch(`${BASE}/${wedding.id}/venue-layout/tables/${rectTable.id}/layout`)
+        .send({ positionX: 38, positionY: 15, rotation: 90, shape: 'rectangle', footprintWidth: 10, footprintHeight: 4 })
+        .expect(200);
+
+      // Rotated rectangular table: 10x4 at (38, 15) rotated 45deg has halfWidth ~4.95 (38+4.95 > 40), rejected!
+      await request(app)
+        .patch(`${BASE}/${wedding.id}/venue-layout/tables/${rectTable.id}/layout`)
+        .send({ positionX: 38, positionY: 15, rotation: 45, shape: 'rectangle', footprintWidth: 10, footprintHeight: 4 })
         .expect(400);
     });
 

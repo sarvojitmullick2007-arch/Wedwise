@@ -1,15 +1,39 @@
 import prisma from '../lib/prisma.js';
 import { NotFoundError, ValidationError, ConflictError } from '../middleware/errorHandler.js';
 
-const VALID_UNITS = ['ft', 'm'];
-const VALID_TABLE_SHAPES = ['round', 'rectangle'];
-
 async function validateWeddingExists(weddingId) {
   const wedding = await prisma.wedding.findUnique({ where: { id: weddingId } });
   if (!wedding) {
     throw new NotFoundError('Wedding');
   }
   return wedding;
+}
+
+function isTableWithinBounds(table, layoutWidth, layoutHeight) {
+  const cx = table.positionX;
+  const cy = table.positionY;
+  const shape = table.shape || 'round';
+
+  if (shape === 'round') {
+    const r = (table.footprintWidth || 0) / 2;
+    return cx - r >= 0 && cy - r >= 0 && cx + r <= layoutWidth && cy + r <= layoutHeight;
+  }
+
+  const w = table.footprintWidth || 0;
+  const h = table.footprintHeight || 0;
+  const rotation = table.rotation || 0;
+
+  if (rotation === 0) {
+    return cx - w / 2 >= 0 && cy - h / 2 >= 0 && cx + w / 2 <= layoutWidth && cy + h / 2 <= layoutHeight;
+  }
+
+  const rad = (rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const halfW = (Math.abs(w * cos) + Math.abs(h * sin)) / 2;
+  const halfH = (Math.abs(w * sin) + Math.abs(h * cos)) / 2;
+
+  return cx - halfW >= 0 && cy - halfH >= 0 && cx + halfW <= layoutWidth && cy + halfH <= layoutHeight;
 }
 
 export const venueLayoutService = {
@@ -168,14 +192,7 @@ export const venueLayoutService = {
     const outsideElements = [];
 
     for (const table of tables) {
-      const w = table.shape === 'round' ? (table.footprintWidth || 0) * 2 : (table.footprintWidth || 0);
-      const h = table.shape === 'round' ? (table.footprintWidth || 0) * 2 : (table.footprintHeight || 0);
-      if (
-        table.positionX < 0 ||
-        table.positionY < 0 ||
-        table.positionX + w > width ||
-        table.positionY + h > height
-      ) {
+      if (!isTableWithinBounds(table, width, height)) {
         outsideElements.push(table.name || `Table ${table.id}`);
       }
     }
@@ -629,15 +646,7 @@ export const tablePlacementService = {
     }
 
     if (positionX !== null && positionY !== null) {
-      const w = shape === 'round' ? (footprintWidth || 0) * 2 : (footprintWidth || 0);
-      const h = shape === 'round' ? (footprintWidth || 0) * 2 : (footprintHeight || 0);
-
-      if (
-        positionX < 0 ||
-        positionY < 0 ||
-        positionX + w > layout.width ||
-        positionY + h > layout.height
-      ) {
+      if (!isTableWithinBounds({ positionX, positionY, rotation, shape, footprintWidth, footprintHeight }, layout.width, layout.height)) {
         throw new ValidationError('Table placement must be within venue boundaries');
       }
     }

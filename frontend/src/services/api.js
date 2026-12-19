@@ -45,6 +45,17 @@ export const api = {
     return handleResponse(response);
   },
 
+  async put(endpoint, body) {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return handleResponse(response);
+  },
+
   async patch(endpoint, body) {
     const response = await fetch(`${API_BASE}${endpoint}`, {
       method: 'PATCH',
@@ -136,6 +147,21 @@ export const venueLayoutApi = {
 
 export const healthApi = {
   check: () => api.get('/health'),
+};
+
+export const relationshipGroupApi = {
+  list: (weddingId) => api.get(`/v1/weddings/${weddingId}/relationship-groups`),
+  create: (weddingId, data) => api.post(`/v1/weddings/${weddingId}/relationship-groups`, data),
+  update: (weddingId, groupId, data) => api.patch(`/v1/weddings/${weddingId}/relationship-groups/${groupId}`, data),
+  delete: (weddingId, groupId) => api.delete(`/v1/weddings/${weddingId}/relationship-groups/${groupId}`),
+};
+
+export const seatingConstraintApi = {
+  list: (weddingId) => api.get(`/v1/weddings/${weddingId}/seating-constraints`),
+  create: (weddingId, data) => api.post(`/v1/weddings/${weddingId}/seating-constraints`, data),
+  update: (weddingId, constraintId, data) => api.patch(`/v1/weddings/${weddingId}/seating-constraints/${constraintId}`, data),
+  delete: (weddingId, constraintId) => api.delete(`/v1/weddings/${weddingId}/seating-constraints/${constraintId}`),
+  validate: (weddingId) => api.get(`/v1/weddings/${weddingId}/seating-constraints/validation`),
 };
 
 export { ApiError };

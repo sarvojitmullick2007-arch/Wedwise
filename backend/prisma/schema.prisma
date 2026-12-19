@@ -16,9 +16,11 @@ model Wedding {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  guests         Guest[]
-  tables         Table[]
-  venueLayout    VenueLayout?
+  guests              Guest[]
+  tables              Table[]
+  venueLayout         VenueLayout?
+  relationshipGroups  GuestRelationshipGroup[]
+  seatingConstraints  SeatingConstraint[]
 }
 
 model Guest {
@@ -36,8 +38,10 @@ model Guest {
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
-  wedding      Wedding            @relation(fields: [weddingId], references: [id], onDelete: Cascade)
-  assignment   SeatingAssignment?
+  wedding               Wedding                   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  assignment            SeatingAssignment?
+  relationshipMembers   GuestRelationshipMember[]
+  constraintMembers     SeatingConstraintMember[]
 
   @@index([weddingId])
   @@index([weddingId, rsvpStatus])
@@ -146,4 +150,64 @@ model AccessibleRoute {
   layout    VenueLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
 
   @@index([layoutId])
+}
+
+model GuestRelationshipGroup {
+  id        String   @id @default(cuid())
+  weddingId String
+  name      String
+  type      String
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  wedding   Wedding                   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  members   GuestRelationshipMember[]
+
+  @@unique([weddingId, name])
+  @@index([weddingId])
+}
+
+model GuestRelationshipMember {
+  id        String   @id @default(cuid())
+  groupId   String
+  guestId   String
+  createdAt DateTime @default(now())
+
+  group     GuestRelationshipGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  guest     Guest                  @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, guestId])
+  @@index([groupId])
+  @@index([guestId])
+}
+
+model SeatingConstraint {
+  id        String   @id @default(cuid())
+  weddingId String
+  name      String
+  type      String
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  wedding   Wedding                   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  members   SeatingConstraintMember[]
+
+  @@unique([weddingId, name])
+  @@index([weddingId])
+}
+
+model SeatingConstraintMember {
+  id           String   @id @default(cuid())
+  constraintId String
+  guestId      String
+  createdAt    DateTime @default(now())
+
+  constraint   SeatingConstraint @relation(fields: [constraintId], references: [id], onDelete: Cascade)
+  guest        Guest             @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@unique([constraintId, guestId])
+  @@index([constraintId])
+  @@index([guestId])
 }

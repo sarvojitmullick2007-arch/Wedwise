@@ -81,12 +81,37 @@ export const seatingZoneParamsSchema = z.object({
   }),
 });
 
+const OBJECT_TYPES = [
+  'STAGE',
+  'DANCE_FLOOR',
+  'ENTRANCE',
+  'BUFFET',
+  'BAR',
+  'RESTROOM',
+  'PILLAR',
+  'DECORATIVE_PLANT',
+  'CUSTOM',
+];
+
+const routePointsJsonSchema = z.string().min(1, 'Route points are required').refine((val) => {
+  try {
+    const parsed = JSON.parse(val);
+    return (
+      Array.isArray(parsed) &&
+      parsed.length >= 2 &&
+      parsed.every((p) => p && typeof p.x === 'number' && Number.isFinite(p.x) && typeof p.y === 'number' && Number.isFinite(p.y))
+    );
+  } catch {
+    return false;
+  }
+}, { message: 'Route must be a valid JSON array of at least 2 {x, y} points' });
+
 export const venueObjectSchema = z.object({
   params: z.object({
     weddingId: z.string().cuid({ message: 'Invalid wedding ID format' }),
   }),
   body: z.object({
-    type: z.enum(['STAGE', 'DANCE_FLOOR', 'ENTRANCE', 'BUFFET', 'BAR', 'RESTROOM', 'PILLAR', 'CUSTOM'], {
+    type: z.enum(OBJECT_TYPES, {
       message: 'Invalid venue object type',
     }),
     label: z.string().min(1, 'Label is required').max(100),
@@ -107,7 +132,7 @@ export const venueObjectParamsSchema = z.object({
     objectId: z.string().cuid({ message: 'Invalid object ID format' }),
   }),
   body: z.object({
-    type: z.enum(['STAGE', 'DANCE_FLOOR', 'ENTRANCE', 'BUFFET', 'BAR', 'RESTROOM', 'PILLAR', 'CUSTOM']).optional(),
+    type: z.enum(OBJECT_TYPES).optional(),
     label: z.string().min(1).max(100).optional(),
     x: z.number().optional(),
     y: z.number().optional(),
@@ -126,7 +151,7 @@ export const accessibleRouteSchema = z.object({
   }),
   body: z.object({
     name: z.string().min(1, 'Route name is required').max(100),
-    pointsJson: z.string().min(1, 'Route points are required'),
+    pointsJson: routePointsJsonSchema,
     width: z.number().positive('Route width must be positive'),
   }),
 });
@@ -138,7 +163,7 @@ export const accessibleRouteParamsSchema = z.object({
   }),
   body: z.object({
     name: z.string().min(1).max(100).optional(),
-    pointsJson: z.string().optional(),
+    pointsJson: routePointsJsonSchema.optional(),
     width: z.number().positive().optional(),
   }),
 });

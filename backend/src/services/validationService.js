@@ -1,8 +1,5 @@
 import prisma from '../lib/prisma.js';
 
-const VALID_ZONE_TYPES = ['WARM', 'STANDARD', 'ACCESSIBLE', 'INDOOR', 'OUTDOOR', 'CUSTOM'];
-const VALID_OBJECT_TYPES = ['STAGE', 'DANCE_FLOOR', 'ENTRANCE', 'BUFFET', 'BAR', 'RESTROOM', 'PILLAR', 'CUSTOM'];
-
 function rectIntersectsRect(r1, r2) {
   return !(
     r1.x + r1.width <= r2.x ||
@@ -37,6 +34,18 @@ function rectContainsRect(outer, inner) {
     inner.x + inner.width <= outer.x + outer.width &&
     inner.y + inner.height <= outer.y + outer.height
   );
+}
+
+function rectContainsTable(outer, tBox) {
+  if (tBox.type === 'circle') {
+    return (
+      tBox.cx - tBox.radius >= outer.x &&
+      tBox.cy - tBox.radius >= outer.y &&
+      tBox.cx + tBox.radius <= outer.x + outer.width &&
+      tBox.cy + tBox.radius <= outer.y + outer.height
+    );
+  }
+  return rectContainsRect(outer, tBox);
 }
 
 function getTableBoundingBox(table) {
@@ -79,15 +88,6 @@ function getTableBoundingBox(table) {
   }
 
   return { type: 'rect', x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
-function getTableCircle(table) {
-  if (table.shape !== 'round') return null;
-  return {
-    cx: table.positionX || 0,
-    cy: table.positionY || 0,
-    radius: (table.footprintWidth || 0) / 2,
-  };
 }
 
 function shapesIntersect(t1, t2) {
@@ -233,28 +233,29 @@ export const validationService = {
     }
 
     for (const table of placedTables) {
-      const w = table.shape === 'round' ? (table.footprintWidth || 0) * 2 : (table.footprintWidth || 0);
-      const h = table.shape === 'round' ? (table.footprintWidth || 0) * 2 : (table.footprintHeight || 0);
-      const cx = table.positionX || 0;
-      const cy = table.positionY || 0;
+      const tBox = getTableBoundingBox(table);
+      const isInvalidDim = tBox.type === 'circle'
+        ? !tBox.radius || tBox.radius <= 0
+        : !tBox.width || !tBox.height || tBox.width <= 0 || tBox.height <= 0;
 
-      if (cx < 0 || cy < 0 || cx + w > layout.width || cy + h > layout.height) {
-        errors.push({
-          severity: 'error',
-          type: 'table_outside_venue',
-          description: `Table "${table.name}" extends outside venue boundaries.`,
-          affectedIds: [table.id],
-          suggestion: 'Move the table within the venue or reduce its footprint dimensions.',
-        });
-      }
-
-      if (!w || !h || w <= 0 || h <= 0) {
+      if (isInvalidDim) {
         errors.push({
           severity: 'error',
           type: 'invalid_table_dimensions',
           description: `Table "${table.name}" has invalid footprint dimensions.`,
           affectedIds: [table.id],
           suggestion: 'Set positive footprint width and height values.',
+        });
+      }
+
+      const layoutBounds = { x: 0, y: 0, width: layout.width, height: layout.height };
+      if (!rectContainsTable(layoutBounds, tBox)) {
+        errors.push({
+          severity: 'error',
+          type: 'table_outside_venue',
+          description: `Table "${table.name}" extends outside venue boundaries.`,
+          affectedIds: [table.id],
+          suggestion: 'Move the table within the venue or reduce its footprint dimensions.',
         });
       }
     }
@@ -419,7 +420,7 @@ export const validationService = {
       if (table.positionX !== null && table.positionY !== null && table.zone && zoneMap.has(table.zone)) {
         const zone = zoneMap.get(table.zone);
         const tBox = getTableBoundingBox(table);
-        if (!rectContainsRect(zone, tBox)) {
+        if (!rectContainsTable(zone, tBox)) {
           warnings.push({
             severity: 'warning',
             type: 'table_outside_zone',

@@ -16,6 +16,8 @@ import guestRoutes from './guestRoutes.js';
 import tableRoutes from './tableRoutes.js';
 import dashboardRoutes from './dashboardRoutes.js';
 import venueLayoutRoutes from './venueLayoutRoutes.js';
+import relationshipGroupRoutes from './relationshipGroupRoutes.js';
+import seatingConstraintRoutes from './seatingConstraintRoutes.js';
 
 const router = Router();
 
@@ -32,6 +34,8 @@ router.delete('/:weddingId', validate(weddingIdParamSchema), deleteWedding);
 router.use('/:weddingId/guests', guestRoutes);
 router.use('/:weddingId/tables', tableRoutes);
 router.use('/:weddingId/venue-layout', venueLayoutRoutes);
+router.use('/:weddingId/relationship-groups', relationshipGroupRoutes);
+router.use('/:weddingId/seating-constraints', seatingConstraintRoutes);
 router.use('/:weddingId', dashboardRoutes);
 
 export default router;
