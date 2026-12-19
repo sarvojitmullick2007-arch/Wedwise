@@ -164,4 +164,22 @@ export const seatingConstraintApi = {
   validate: (weddingId) => api.get(`/v1/weddings/${weddingId}/seating-constraints/validation`),
 };
 
+export const seatingOptimizationApi = {
+  optimize: (weddingId, data = { includePending: false }) =>
+    api.post(`/v1/weddings/${weddingId}/seating/optimize`, data),
+  getRun: (weddingId, runId) =>
+    api.get(`/v1/weddings/${weddingId}/seating/optimization-runs/${runId}`),
+  applyRun: (weddingId, runId) =>
+    api.post(`/v1/weddings/${weddingId}/seating/optimization-runs/${runId}/apply`, {}),
+};
+
+export const autoSetupApi = {
+  analyze: (weddingId, data = {}) =>
+    api.post(`/v1/weddings/${weddingId}/auto-setup/analyze`, data),
+  generate: (weddingId, data = {}) =>
+    api.post(`/v1/weddings/${weddingId}/auto-setup/generate`, data),
+  apply: (weddingId, draft) =>
+    api.post(`/v1/weddings/${weddingId}/auto-setup/apply`, { draft }),
+};
+
 export { ApiError };

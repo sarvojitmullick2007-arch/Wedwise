@@ -21,6 +21,7 @@ model Wedding {
   venueLayout         VenueLayout?
   relationshipGroups  GuestRelationshipGroup[]
   seatingConstraints  SeatingConstraint[]
+  optimizationRuns    OptimizationRun[]
 }
 
 model Guest {
@@ -210,4 +211,23 @@ model SeatingConstraintMember {
   @@unique([constraintId, guestId])
   @@index([constraintId])
   @@index([guestId])
+}
+
+model OptimizationRun {
+  id                String   @id @default(cuid())
+  weddingId         String
+  status            String
+  includePending    Boolean  @default(false)
+  inputSnapshotHash String
+  resultJson        String
+  metricsJson       String
+  warningsJson      String
+  applied           Boolean  @default(false)
+  appliedAt         DateTime?
+  createdAt         DateTime @default(now())
+
+  wedding           Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+
+  @@index([weddingId])
+  @@index([weddingId, createdAt])
 }

@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { MapPin, Plus, Layers, Edit, Trash2, Loader2 } from 'lucide-react';
+import { MapPin, Plus, Layers, Edit, Trash2, Loader2, Zap, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
-import { tableApi } from '../services/api';
+import { Input } from '../components/ui/Input';
+import { Select } from '../components/ui/Select';
+import { tableApi, autoSetupApi, seatingOptimizationApi } from '../services/api';
 import { TableForm } from '../components/tables/TableForm';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { FloorPlanEditor } from '../components/venue/FloorPlanEditor';
@@ -17,6 +19,19 @@ export function VenuePage() {
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [activeWeddingId, setActiveWeddingId] = useState(null);
   const [stats, setStats] = useState(null);
+
+  const [isAutoSetupOpen, setIsAutoSetupOpen] = useState(false);
+  const [autoSetupStep, setAutoSetupStep] = useState('analyze');
+  const [autoSetupData, setAutoSetupData] = useState({
+    includePending: false,
+    defaultTableCapacity: 8,
+    layoutWidth: null,
+    layoutHeight: null,
+  });
+  const [analysis, setAnalysis] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [isAutoSetupLoading, setIsAutoSetupLoading] = useState(false);
+  const [autoSetupError, setAutoSetupError] = useState(null);
 
   const fetchTables = useCallback(async () => {
     const savedWeddingId = localStorage.getItem('wedwise_active_wedding');
@@ -86,17 +101,6 @@ export function VenuePage() {
     }
   };
 
-  const handleDeleteTable = async (tableId) => {
-    try {
-      if (!activeWeddingId) throw new Error('No active wedding selected');
-      await tableApi.delete(activeWeddingId, tableId);
-      setTables((prev) => prev.filter((t) => t.id !== tableId));
-      setDeleteConfirm(null);
-    } catch (err) {
-      setError(err.message || 'Failed to delete table');
-    }
-  };
-
   const openCreateForm = () => {
     setEditingTable(null);
     setIsFormOpen(true);
@@ -109,6 +113,88 @@ export function VenuePage() {
 
   const confirmDelete = (table) => {
     setDeleteConfirm(table);
+  };
+
+  const handleDeleteTable = async (tableId) => {
+    try {
+      if (!activeWeddingId) throw new Error('No active wedding selected');
+      await tableApi.delete(activeWeddingId, tableId);
+      setTables((prev) => prev.filter((t) => t.id !== tableId));
+      setDeleteConfirm(null);
+    } catch (err) {
+      setError(err.message || 'Failed to delete table');
+    }
+  };
+
+  const openAutoSetup = () => {
+    setAutoSetupData({ includePending: false, defaultTableCapacity: 8, layoutWidth: null, layoutHeight: null });
+    setAnalysis(null);
+    setDraft(null);
+    setAutoSetupStep('analyze');
+    setAutoSetupError(null);
+    setIsAutoSetupOpen(true);
+  };
+
+  const handleAnalyze = async () => {
+    setIsAutoSetupLoading(true);
+    setAutoSetupError(null);
+    try {
+      const result = await autoSetupApi.analyze(activeWeddingId, autoSetupData);
+      setAnalysis(result.data);
+      setAutoSetupStep('review');
+    } catch (err) {
+      setAutoSetupError(err.message || 'Failed to analyze wedding');
+    } finally {
+      setIsAutoSetupLoading(false);
+    }
+  };
+
+  const handleGenerateDraft = async () => {
+    setIsAutoSetupLoading(true);
+    setAutoSetupError(null);
+    try {
+      const result = await autoSetupApi.generate(activeWeddingId, autoSetupData);
+      setDraft(result.data.draft);
+      setAutoSetupStep('preview');
+    } catch (err) {
+      setAutoSetupError(err.message || 'Failed to generate draft layout');
+    } finally {
+      setIsAutoSetupLoading(false);
+    }
+  };
+
+  const handleApplyDraft = async () => {
+    setIsAutoSetupLoading(true);
+    setAutoSetupError(null);
+    try {
+      await autoSetupApi.apply(activeWeddingId, draft);
+      const optResult = await seatingOptimizationApi.optimize(activeWeddingId, { includePending: autoSetupData.includePending });
+      if (optResult.data.status === 'INFEASIBLE') {
+        setAutoSetupError(`Layout saved but optimization is infeasible: ${optResult.data.infeasibilityReasons?.join(', ') || 'Unknown reason'}`);
+        setIsAutoSetupLoading(false);
+        return;
+      }
+      setIsAutoSetupOpen(false);
+      setAutoSetupStep('analyze');
+      fetchTables();
+      window.location.href = `/seating`;
+    } catch (err) {
+      setAutoSetupError(err.message || 'Failed to apply draft layout');
+    } finally {
+      setIsAutoSetupLoading(false);
+    }
+  };
+
+  const closeAutoSetup = () => {
+    setIsAutoSetupOpen(false);
+    setAutoSetupStep('analyze');
+    setAnalysis(null);
+    setDraft(null);
+    setAutoSetupError(null);
+  };
+
+  const handleAutoSetupInputChange = (field, value) => {
+    setAutoSetupData((prev) => ({ ...prev, [field]: value }));
   };
 
   if (!activeWeddingId) {
@@ -182,7 +268,11 @@ export function VenuePage() {
           <h1 className="text-3xl font-display font-bold text-wedwise-burgundy">Venue &amp; Floor Plan</h1>
           <p className="text-wedwise-charcoal/60 mt-1">Design your wedding venue layout</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap">
+          <Button onClick={openAutoSetup} variant="secondary">
+            <Zap className="w-4 h-4 mr-2" aria-hidden="true" />
+            Auto Setup &amp; Optimize
+          </Button>
           <Button onClick={openCreateForm}>
             <Plus className="w-4 h-4 mr-2" aria-hidden="true" />
             Add Table
@@ -339,20 +429,276 @@ export function VenuePage() {
         />
       )}
 
-      {deleteConfirm && (
-        <ConfirmDialog
-          isOpen
-          onClose={() => setDeleteConfirm(null)}
-          onConfirm={() => handleDeleteTable(deleteConfirm.id)}
-          title="Delete Table"
-          message={deleteConfirm.assignmentCount > 0
-            ? `Cannot delete "${deleteConfirm.name}" because it has ${deleteConfirm.assignmentCount} guest(s) assigned. Please reassign or remove guests first.`
-            : `Are you sure you want to delete "${deleteConfirm.name}"? This action cannot be undone.`}
-          confirmText="Delete Table"
-          variant="destructive"
-          isLoading={false}
-          disabled={deleteConfirm.assignmentCount > 0}
-        />
+      {isAutoSetupOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-wedwise-beige flex justify-between items-center">
+              <h2 className="text-xl font-bold text-wedwise-burgundy">Auto Setup &amp; Optimize</h2>
+              <Button variant="ghost" size="sm" onClick={closeAutoSetup}>
+                <XCircle className="w-5 h-5" aria-hidden="true" />
+              </Button>
+            </div>
+
+            {autoSetupError && (
+              <div className="mx-6 mt-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm flex items-start gap-2">
+                <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{autoSetupError}</span>
+              </div>
+            )}
+
+            <div className="p-6">
+              {autoSetupStep === 'analyze' && (
+                <div className="space-y-6">
+                  <h3 className="font-semibold text-wedwise-charcoal">Step 1: Analyze Wedding</h3>
+                  <p className="text-wedwise-charcoal/60 text-sm">
+                    Review the guest count and table requirements before generating a layout.
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-wedwise-charcoal/60 mb-1">
+                        Include Pending Guests
+                      </label>
+                      <Select
+                        value={autoSetupData.includePending.toString()}
+                        onValueChange={(value) => handleAutoSetupInputChange('includePending', value === 'true')}
+                      >
+                        <Select.Item value="false">No (Confirmed only)</Select.Item>
+                        <Select.Item value="true">Yes (Include pending)</Select.Item>
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-wedwise-charcoal/60 mb-1">
+                        Default Table Capacity
+                      </label>
+                      <Input
+                        type="number"
+                        value={autoSetupData.defaultTableCapacity}
+                        onChange={(e) => handleAutoSetupInputChange('defaultTableCapacity', parseInt(e.target.value) || 8)}
+                        min="1"
+                        max="20"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-wedwise-charcoal/60 mb-1">
+                        Room Width (optional)
+                      </label>
+                      <Input
+                        type="number"
+                        value={autoSetupData.layoutWidth || ''}
+                        onChange={(e) => handleAutoSetupInputChange('layoutWidth', e.target.value ? parseFloat(e.target.value) : null)}
+                        placeholder="Auto-estimate"
+                        min="1"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-wedwise-charcoal/60 mb-1">
+                        Room Length (optional)
+                      </label>
+                      <Input
+                        type="number"
+                        value={autoSetupData.layoutHeight || ''}
+                        onChange={(e) => handleAutoSetupInputChange('layoutHeight', e.target.value ? parseFloat(e.target.value) : null)}
+                        placeholder="Auto-estimate"
+                        min="1"
+                      />
+                    </div>
+                  </div>
+
+                  {analysis && (
+                    <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                      <h4 className="font-semibold text-wedwise-charcoal">Analysis Summary</h4>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Eligible Guests</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.totalEligible}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Wheelchair Access</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.totalWheelchair}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Accessible Route Only</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.totalRouteOnly}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Existing Tables</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.existingTables.length}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Additional Tables</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.additionalTablesNeeded}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Accessible Tables</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.accessibleTablesNeeded}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Draft Room Size</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.dimensions.width} × {analysis.dimensions.height} {analysis.layout?.unit || 'ft'}</p>
+                        </div>
+                        <div className="p-2 bg-white rounded">
+                          <p className="text-wedwise-charcoal/60">Existing Capacity</p>
+                          <p className="font-bold text-wedwise-burgundy">{analysis.existingCapacity}</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-3 pt-4 border-t border-wedwise-beige">
+                    <Button variant="secondary" onClick={closeAutoSetup}>Cancel</Button>
+                    <Button onClick={handleAnalyze} disabled={isAutoSetupLoading}>
+                      {isAutoSetupLoading ? 'Analyzing...' : 'Analyze & Continue'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {autoSetupStep === 'review' && analysis && (
+                <div className="space-y-6">
+                  <h3 className="font-semibold text-wedwise-charcoal">Step 2: Review Analysis</h3>
+                  <p className="text-wedwise-charcoal/60 text-sm">
+                    The analysis is complete. Click below to generate the draft floor plan layout.
+                  </p>
+
+                  <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="w-5 h-5 text-green-600" aria-hidden="true" />
+                      <span className="text-sm text-wedwise-charcoal">
+                        {analysis.totalEligible} eligible guests will be seated
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle className="w-5 h-5 text-green-600" aria-hidden="true" />
+                      <span className="text-sm text-wedwise-charcoal">
+                        {analysis.requiredTables} tables needed ({analysis.existingTables.length} existing + {analysis.additionalTablesNeeded} new)
+                      </span>
+                    </div>
+                    {analysis.totalWheelchair > 0 && (
+                      <div className="flex items-center gap-2">
+                        <CheckCircle className="w-5 h-5 text-green-600" aria-hidden="true" />
+                        <span className="text-sm text-wedwise-charcoal">
+                          Accessible zone with {analysis.accessibleTablesNeeded} tables for {analysis.totalWheelchair} wheelchair guest(s)
+                        </span>
+                      </div>
+                    )}
+                    {analysis.totalRouteOnly > 0 && (
+                      <div className="flex items-center gap-2">
+                        <CheckCircle className="w-5 h-5 text-green-600" aria-hidden="true" />
+                        <span className="text-sm text-wedwise-charcoal">
+                          Accessible route for {analysis.totalRouteOnly} guest(s) requiring route access
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-between gap-3 pt-4 border-t border-wedwise-beige">
+                    <Button variant="secondary" onClick={() => setAutoSetupStep('analyze')}>Back</Button>
+                    <Button onClick={handleGenerateDraft} disabled={isAutoSetupLoading}>
+                      {isAutoSetupLoading ? 'Generating...' : 'Generate Draft Layout'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {autoSetupStep === 'preview' && draft && (
+                <div className="space-y-6">
+                  <h3 className="font-semibold text-wedwise-charcoal">Step 3: Preview Draft Layout</h3>
+                  <p className="text-wedwise-charcoal/60 text-sm">
+                    Review the generated layout. Estimated dimensions are shown as a draft — verify against your actual venue.
+                  </p>
+
+                  <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-5 h-5 text-yellow-600" aria-hidden="true" />
+                      <span className="text-sm text-yellow-800">
+                        <strong>Draft Layout:</strong> Room dimensions are estimated. Please verify against your actual venue before finalizing.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                      <h4 className="font-semibold text-wedwise-charcoal">Venue Layout</h4>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-wedwise-charcoal/60">Name:</span>
+                          <span className="font-medium">{draft.layout.name}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-wedwise-charcoal/60">Dimensions:</span>
+                          <span className="font-medium">{draft.layout.width} × {draft.layout.height} {draft.layout.unit}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-wedwise-charcoal/60">Grid Size:</span>
+                          <span className="font-medium">{draft.layout.gridSize} {draft.layout.unit}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                      <h4 className="font-semibold text-wedwise-charcoal">Tables ({draft.tables.length})</h4>
+                      <div className="space-y-2 text-sm">
+                        {draft.tables.map((t, i) => (
+                          <div key={i} className="flex justify-between py-1 border-b border-wedwise-beige/50">
+                            <span>{t.name}</span>
+                            <span className="text-wedwise-charcoal/60">{t.capacity} seats</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                      <h4 className="font-semibold text-wedwise-charcoal">Zones ({draft.zones.length})</h4>
+                      <div className="space-y-2 text-sm">
+                        {draft.zones.map((z, i) => (
+                          <div key={i} className="flex justify-between py-1 border-b border-wedwise-beige/50">
+                            <span>{z.name} ({z.type})</span>
+                            <span className="text-wedwise-charcoal/60">{z.width} × {z.height}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                      <h4 className="font-semibold text-wedwise-charcoal">Objects ({draft.objects.length})</h4>
+                      <div className="space-y-2 text-sm">
+                        {draft.objects.map((o, i) => (
+                          <div key={i} className="flex justify-between py-1 border-b border-wedwise-beige/50">
+                            <span>{o.label} ({o.type})</span>
+                            <span className="text-wedwise-charcoal/60">{o.width} × {o.height}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="bg-wedwise-ivory/50 border border-wedwise-beige rounded-lg p-4 space-y-3">
+                      <h4 className="font-semibold text-wedwise-charcoal">Accessible Routes ({draft.routes.length})</h4>
+                      <div className="space-y-2 text-sm">
+                        {draft.routes.map((r, i) => (
+                          <div key={i} className="flex justify-between py-1 border-b border-wedwise-beige/50">
+                            <span>{r.name}</span>
+                            <span className="text-wedwise-charcoal/60">Width: {r.width}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-between gap-3 pt-4 border-t border-wedwise-beige">
+                    <Button variant="secondary" onClick={() => setAutoSetupStep('review')}>Back</Button>
+                    <Button onClick={handleApplyDraft} disabled={isAutoSetupLoading} className="bg-wedwise-burgundy text-white">
+                      {isAutoSetupLoading ? 'Applying...' : 'Apply Layout & Run Optimization'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       <Card>
@@ -368,6 +714,22 @@ export function VenuePage() {
           </ul>
         </CardContent>
       </Card>
+
+      {deleteConfirm && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDeleteConfirm(null)}
+          onConfirm={() => handleDeleteTable(deleteConfirm.id)}
+          title="Delete Table"
+          message={deleteConfirm.assignmentCount > 0
+            ? `Cannot delete "${deleteConfirm.name}" because it has ${deleteConfirm.assignmentCount} guest(s) assigned. Please reassign or remove guests first.`
+            : `Are you sure you want to delete "${deleteConfirm.name}"? This action cannot be undone.`}
+          confirmText="Delete Table"
+          variant="destructive"
+          isLoading={false}
+          disabled={deleteConfirm.assignmentCount > 0}
+        />
+      )}
     </div>
   );
 }
