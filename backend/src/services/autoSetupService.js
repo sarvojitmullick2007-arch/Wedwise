@@ -95,6 +95,68 @@ function findValidBoxPosition(boxWidth, boxHeight, container, obstacles, step, c
   return null;
 }
 
+function uniqueZoneName(baseName, zones) {
+  let suffix = 2;
+  let name = baseName;
+  while (zones.some((zone) => zone.name === name)) {
+    name = `${baseName} ${suffix}`;
+    suffix++;
+  }
+  return name;
+}
+
+function findZoneForTables(name, type, color, tables, layout, occupiedZones, obstacles, step, clearance) {
+  const tableBoxes = tables.map((table) => {
+    const shape = table.shape || 'round';
+    const needsFootprint = !table.footprintWidth
+      || table.footprintWidth <= 0
+      || (shape !== 'round' && (!table.footprintHeight || table.footprintHeight <= 0));
+    const footprint = needsFootprint
+      ? { ...table, ...computeTableFootprint(table.capacity || DEFAULT_TABLE_CAPACITY, shape) }
+      : table;
+    const box = getTableBoundingBox({ ...footprint, positionX: 0, positionY: 0 });
+    return { width: box.width, height: box.height };
+  });
+  const candidates = [];
+
+  for (let columns = 1; columns <= tableBoxes.length; columns++) {
+    const rows = Math.ceil(tableBoxes.length / columns);
+    const width = columns * Math.max(...tableBoxes.map((box) => box.width)) + (columns - 1) * clearance;
+    const height = rows * Math.max(...tableBoxes.map((box) => box.height)) + (rows - 1) * clearance;
+    candidates.push({ width, height, area: width * height });
+  }
+
+  candidates.sort((a, b) => a.area - b.area);
+  const container = { x: 0, y: 0, width: layout.width, height: layout.height };
+  const obstacleClearance = 1;
+  const zoneObstacles = [
+    ...occupiedZones.map((zone) => ({ x: zone.x, y: zone.y, width: zone.width, height: zone.height })),
+    ...obstacles.map((obstacle) => ({
+      x: obstacle.x - obstacleClearance,
+      y: obstacle.y - obstacleClearance,
+      width: obstacle.width + 2 * obstacleClearance,
+      height: obstacle.height + 2 * obstacleClearance,
+    })),
+  ];
+
+  for (const candidate of candidates) {
+    const pos = findValidBoxPosition(candidate.width, candidate.height, container, zoneObstacles, step, 0);
+    if (pos) {
+      return {
+        name,
+        type,
+        x: pos.x,
+        y: pos.y,
+        width: candidate.width,
+        height: candidate.height,
+        color,
+      };
+    }
+  }
+
+  return null;
+}
+
 async function estimateLayoutDimensions(tableCount, layoutWidth, layoutHeight) {
   if (layoutWidth && layoutHeight) return { width: layoutWidth, height: layoutHeight };
 
@@ -266,6 +328,10 @@ export const autoSetupService = {
       }
     }
 
+    const blockingObjectBoxes = allObjects
+      .filter((o) => o.blocksSeating || o.type === 'PILLAR' || o.type === 'STAGE')
+      .map((o) => ({ x: o.x, y: o.y, width: o.width, height: o.height }));
+
     // D. Establish seating zones
     const existingZones = (layout?.zones || []).map((z) => ({ ...z }));
     const zonesToCreate = [];
@@ -275,11 +341,26 @@ export const autoSetupService = {
     if (needsAccessibleZone && !accessibleZone) {
       const zW = Math.min(layoutWidth - 2 * step, Math.max(16, accessibleTablesNeeded * (DEFAULT_TABLE_DIAMETER + clearance) + clearance));
       const zH = Math.min(layoutHeight - 2 * step, 14);
+      const position = findValidBoxPosition(
+        zW,
+        zH,
+        venueContainer,
+        [
+          ...existingZones.map((z) => ({ x: z.x, y: z.y, width: z.width, height: z.height })),
+          ...blockingObjectBoxes,
+        ],
+        step,
+        0
+      );
+      if (!position) {
+        throw new ValidationError('Insufficient unoccupied space to create an accessible seating zone.');
+      }
+
       accessibleZone = {
-        name: 'Accessible Seating',
+        name: uniqueZoneName('Accessible Seating', [...existingZones, ...zonesToCreate]),
         type: 'ACCESSIBLE',
-        x: step,
-        y: Math.max(step, layoutHeight - zH - step),
+        x: position.x,
+        y: position.y,
         width: zW,
         height: zH,
         color: ACCESSIBLE_ZONE_COLOR,
@@ -287,8 +368,10 @@ export const autoSetupService = {
       zonesToCreate.push(accessibleZone);
     }
 
-    let mainZone = existingZones.find((z) => z.type === 'STANDARD') || existingZones[0];
-    if (!mainZone) {
+    let mainZone = existingZones.find((z) => z.type === 'STANDARD')
+      || existingZones.find((z) => z.type !== 'ACCESSIBLE')
+      || null;
+    if (!mainZone && existingZones.length === 0 && !accessibleZone) {
       mainZone = {
         name: 'Main Seating Area',
         type: 'STANDARD',
@@ -301,7 +384,7 @@ export const autoSetupService = {
       zonesToCreate.push(mainZone);
     }
 
-    const allZones = [...existingZones, ...zonesToCreate];
+    let allZones = [...existingZones, ...zonesToCreate];
     const zoneByName = new Map(allZones.map((z) => [z.name, z]));
 
     // E. Prepare & place all tables (existing + new)
@@ -321,47 +404,97 @@ export const autoSetupService = {
 
     const tablesToUpdate = [];
     const placedTableBoxes = [];
-    const blockingObjectBoxes = allObjects
-      .filter((o) => o.blocksSeating || o.type === 'PILLAR' || o.type === 'STAGE')
-      .map((o) => ({ x: o.x, y: o.y, width: o.width, height: o.height }));
 
     const allTables = [
       ...existingTables.map((t) => ({ ...t, isExisting: true })),
       ...tablesToCreate.map((t) => ({ ...t, isExisting: false })),
-    ];
+    ].map((table, index) => ({
+      ...table,
+      isAccessible: needsAccessibleZone && index < accessibleTablesNeeded,
+    }));
 
-    let assignedAccessibleCount = 0;
-    for (const table of allTables) {
+    for (let tableIndex = 0; tableIndex < allTables.length; tableIndex++) {
+      const table = allTables[tableIndex];
       // Ensure valid footprint
-      if (!table.footprintWidth || table.footprintWidth <= 0) {
+      if (!table.footprintWidth || table.footprintWidth <= 0
+        || (table.shape !== 'round' && (!table.footprintHeight || table.footprintHeight <= 0))) {
         const fp = computeTableFootprint(table.capacity || defaultTableCapacity, table.shape || 'round');
         table.footprintWidth = fp.footprintWidth;
         table.footprintHeight = fp.footprintHeight;
       }
 
       // Fix invalid/undefined zone references (e.g. "warm" when no "warm" zone exists)
-      if (needsAccessibleZone && assignedAccessibleCount < accessibleTablesNeeded && accessibleZone) {
+      if (table.isAccessible && accessibleZone) {
         table.zone = accessibleZone.name;
-        assignedAccessibleCount++;
       } else if (!table.zone || !zoneByName.has(table.zone)) {
-        table.zone = mainZone.name;
+        table.zone = mainZone?.name || null;
       }
 
-      const targetZone = zoneByName.get(table.zone) || venueContainer;
+      const primaryZone = zoneByName.get(table.zone) || mainZone;
+      const candidateZones = [
+        ...(primaryZone ? [primaryZone] : []),
+        ...allZones.filter((z) => z.type !== 'ACCESSIBLE'
+          && (!primaryZone || (z.id !== primaryZone.id && z.name !== primaryZone.name))),
+      ];
+
       const box = getTableBoundingBox(table);
       const boxW = box.width;
       const boxH = box.height;
-
       const obstacles = [...blockingObjectBoxes, ...placedTableBoxes];
-      const pos = findValidBoxPosition(boxW, boxH, targetZone, obstacles, step, clearance)
-        || findValidBoxPosition(boxW, boxH, targetZone, obstacles, step, 1)
-        || findValidBoxPosition(boxW, boxH, targetZone, obstacles, step, 0);
 
-      if (!pos) {
+      const findPlacement = (zones) => {
+        for (const zone of zones) {
+          const positionClearances = [...new Set([Math.max(clearance, 1), 1])];
+          let pos = null;
+          for (const positionClearance of positionClearances) {
+            pos = findValidBoxPosition(boxW, boxH, zone, obstacles, step, positionClearance);
+            if (pos) break;
+          }
+          if (pos) return { pos, zone };
+        }
+        return null;
+      };
+
+      let placement = findPlacement(candidateZones);
+
+      if (!placement) {
+        const remainingTables = allTables
+          .slice(tableIndex)
+          .filter((candidate) => candidate.isAccessible === table.isAccessible);
+        const type = table.isAccessible ? 'ACCESSIBLE' : 'STANDARD';
+        const baseName = table.isAccessible ? 'Accessible Seating' : 'Main Seating Area';
+        let zone = null;
+        for (let tableCount = remainingTables.length; tableCount > 0 && !zone; tableCount--) {
+          zone = findZoneForTables(
+            baseName,
+            type,
+            table.isAccessible ? ACCESSIBLE_ZONE_COLOR : '#4F46E5',
+            remainingTables.slice(0, tableCount),
+            { width: layoutWidth, height: layoutHeight },
+            allZones,
+            blockingObjectBoxes,
+            step,
+            clearance
+          );
+        }
+
+        if (zone) {
+          zone.name = uniqueZoneName(baseName, allZones);
+          zonesToCreate.push(zone);
+          allZones = [...allZones, zone];
+          zoneByName.set(zone.name, zone);
+          placement = findPlacement([zone]);
+        }
+      }
+
+      if (!placement) {
         throw new ValidationError(
-          `Insufficient space in "${targetZone.name}" to place "${table.name}" without overlapping pillars, stage, or other tables.`
+          `Insufficient space in "${primaryZone?.name || 'the venue'}" or other seating zones to place "${table.name}" without overlapping pillars, stage, or other tables.`
         );
       }
+
+      const { pos, zone: chosenZone } = placement;
+      table.zone = chosenZone.name;
 
       table.positionX = pos.x + boxW / 2;
       table.positionY = pos.y + boxH / 2;
@@ -370,6 +503,17 @@ export const autoSetupService = {
       if (table.isExisting) {
         tablesToUpdate.push({
           id: table.id,
+          positionX: table.positionX,
+          positionY: table.positionY,
+          rotation: table.rotation || 0,
+          shape: table.shape || 'round',
+          footprintWidth: table.footprintWidth,
+          footprintHeight: table.footprintHeight,
+          zone: table.zone,
+        });
+      } else {
+        const newTable = tablesToCreate.find((candidate) => candidate.name === table.name);
+        Object.assign(newTable, {
           positionX: table.positionX,
           positionY: table.positionY,
           rotation: table.rotation || 0,
@@ -517,16 +661,16 @@ export const autoSetupService = {
         }
       }
 
-      return { success: true };
+      const validation = await validationService.validateLayout(weddingId, tx);
+      if (validation.errors.length > 0) {
+        throw new ValidationError(
+          `Generated layout failed validation: ${validation.errors.map((e) => e.description).join('; ')}`
+        );
+      }
+
+      return { success: true, validation };
     });
 
-    const validation = await validationService.validateLayout(weddingId);
-    if (validation.errors.length > 0) {
-      throw new ValidationError(
-        `Generated layout failed validation: ${validation.errors.map((e) => e.description).join('; ')}`
-      );
-    }
-
-    return { ...result, validation };
+    return result;
   },
 };

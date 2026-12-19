@@ -6,6 +6,8 @@ import { Button } from './Button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from './Card';
 import { Input } from './Input';
 import { Badge } from './Badge';
+import { GuestForm } from '../guests/GuestForm';
+import { fireEvent } from '@testing-library/react';
 
 const renderWithRouter = (component) => {
   return render(<BrowserRouter>{component}</BrowserRouter>);
@@ -131,5 +133,28 @@ describe('Badge', () => {
     const badge = screen.getByText('Success');
     expect(badge).toHaveClass('bg-green-100');
     expect(badge).toHaveClass('text-green-800');
+  });
+});
+
+describe('GuestForm', () => {
+  it('submits a blank optional email as null and keeps RSVP/accessibility values', () => {
+    const onSubmit = vi.fn();
+    render(<GuestForm onSubmit={onSubmit} />);
+
+    fireEvent.change(screen.getByLabelText('Full Name *'), { target: { value: 'Jamie Guest' } });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'CONFIRMED' } });
+    fireEvent.click(screen.getByLabelText('Requires Wheelchair Access'));
+    fireEvent.click(screen.getByLabelText('Requires Accessible Route'));
+    fireEvent.click(screen.getByLabelText('Prefers Warm Zone'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Guest' }));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      fullName: 'Jamie Guest',
+      email: null,
+      rsvpStatus: 'CONFIRMED',
+      requiresWheelchairAccess: true,
+      requiresAccessibleRoute: true,
+      prefersWarmZone: true,
+    }));
   });
 });

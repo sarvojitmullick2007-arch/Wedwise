@@ -176,8 +176,8 @@ function routeSegmentIntersectsCircle(x1, y1, x2, y2, cx, cy, radius) {
 }
 
 export const validationService = {
-  async validateLayout(weddingId) {
-    const layout = await prisma.venueLayout.findUnique({
+  async validateLayout(weddingId, db = prisma) {
+    const layout = await db.venueLayout.findUnique({
       where: { weddingId },
       include: {
         zones: true,
@@ -190,7 +190,7 @@ export const validationService = {
       return { errors: [], warnings: [], info: [] };
     }
 
-    const tables = await prisma.table.findMany({
+    const tables = await db.table.findMany({
       where: { weddingId },
       select: {
         id: true,

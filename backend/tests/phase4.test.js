@@ -54,6 +54,40 @@ describe('Phase 4: Relationship Groups & Seating Constraints API', () => {
     await cleanup();
   });
 
+  it('creates, retrieves, and edits guests while preserving RSVP and accessibility fields', async () => {
+    const wedding = await createWedding();
+    const created = await request(app)
+      .post(`${BASE}/${wedding.id}/guests`)
+      .send({
+        fullName: 'Jamie Guest',
+        email: null,
+        rsvpStatus: 'PENDING',
+        requiresWheelchairAccess: true,
+        requiresAccessibleRoute: true,
+        prefersWarmZone: true,
+      })
+      .expect(201);
+
+    const retrieved = await request(app)
+      .get(`${BASE}/${wedding.id}/guests/${created.body.data.id}`)
+      .expect(200);
+    expect(retrieved.body.data.fullName).toBe('Jamie Guest');
+
+    await request(app)
+      .patch(`${BASE}/${wedding.id}/guests/${created.body.data.id}`)
+      .send({ fullName: 'Jamie Updated', rsvpStatus: 'CONFIRMED' })
+      .expect(200);
+
+    const stored = await prisma.guest.findUnique({ where: { id: created.body.data.id } });
+    expect(stored).toMatchObject({
+      fullName: 'Jamie Updated',
+      rsvpStatus: 'CONFIRMED',
+      requiresWheelchairAccess: true,
+      requiresAccessibleRoute: true,
+      prefersWarmZone: true,
+    });
+  });
+
   it('creates, edits, and deletes a relationship group', async () => {
     const wedding = await createWedding();
     const g1 = await createGuest(wedding.id, 'Alice');

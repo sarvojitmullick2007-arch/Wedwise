@@ -56,7 +56,7 @@ export function GuestForm({ onClose, onSubmit, initialData, isLoading = false, t
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!validate()) return;
-    onSubmit(formData);
+    onSubmit({ ...formData, email: formData.email.trim() || null });
   };
 
   const handleChange = (e) => {
